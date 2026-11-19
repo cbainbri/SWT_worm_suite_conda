@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """
 SWT Worm Suite — Update
-Pulls the latest scripts from all three source repos (tracking, food_analysis, opto_analysis).
+Pulls the latest scripts from all three source repos (tracking, food_analysis, opto_analysis),
+then installs any conda packages environment.yml lists that the worm_suite env is missing.
     python3 setup/update.py      (Windows: setup\windows_update.bat)
 """
 from __future__ import annotations
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +78,65 @@ def resolve_stashes(stashed):
             print(f"    Reapply with: git -C {path} stash pop {ref}")
 
 
+def env_conda_deps(yml: Path):
+    """Conda package specs listed under `dependencies:` in environment.yml
+    (pip packages and python itself left out). Plain-text parse, so it works
+    without PyYAML on any Python."""
+    specs, in_deps = [], False
+    for raw in yml.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        if not line.startswith(" "):
+            in_deps = line.strip() == "dependencies:"
+            continue
+        # top-level list items only ("  - name"), not the nested pip list
+        if in_deps and line.startswith("  - ") and not line.startswith("    "):
+            spec = line[4:].strip()
+            name = re.split(r"[<>=!~ ]", spec, maxsplit=1)[0].strip().lower()
+            if name and name not in ("pip", "pip:", "python"):
+                specs.append((name, spec))
+    return specs
+
+
+def sync_environment():
+    """Install packages that environment.yml lists but the existing worm_suite
+    environment lacks (Setup only reads environment.yml when it first creates
+    the environment). Never fails the update: on any problem it prints the
+    command to run by hand."""
+    yml = SUITE_DIR / "environment.yml"
+    if not yml.exists():
+        return
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from setup import find_conda_tool, ENV_NAME      # setup/setup.py
+        specs = env_conda_deps(yml)
+        tool, _name = find_conda_tool()
+        if not specs or tool is None:
+            return
+        r = run([str(tool), "list", "-n", ENV_NAME, "--json"], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"\nNote: could not list packages in '{ENV_NAME}' — skipped package check.")
+            return
+        listing = json.loads(r.stdout or "[]")
+        if isinstance(listing, dict):            # micromamba 2.x: {"packages": [...]}
+            listing = listing.get("packages", [])
+        have = {str(p.get("name", "")).lower() for p in listing if isinstance(p, dict)}
+        missing = [spec for name, spec in specs if name not in have]
+        if not missing:
+            print("Environment packages: all present.")
+            return
+        print(f"\nInstalling packages added to environment.yml: {', '.join(missing)} ...")
+        r = run([str(tool), "install", "-n", ENV_NAME, "-c", "conda-forge", "-y", *missing])
+        if r.returncode != 0:
+            print("\nPackage install failed — run this by hand:\n"
+                  f"  {tool} install -n {ENV_NAME} -c conda-forge " + " ".join(f'"{s}"' for s in missing))
+        else:
+            print("Packages installed.")
+    except Exception as e:                       # never block the code update
+        print(f"\nNote: package check skipped ({e}).")
+
+
 def main():
     print("Pulling latest parent repo ...")
     result = run(["git", "pull"])
@@ -97,6 +159,8 @@ def main():
 
     if stashed:
         resolve_stashes(stashed)
+
+    sync_environment()
 
     # Check if anything actually changed
     status = run(["git", "status", "--porcelain"], capture_output=True, text=True)
