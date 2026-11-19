@@ -686,6 +686,27 @@ def _make_legend_fig(spec: dict, w_mm: float, h_mm: float, st: dict) -> Figure:
     return f
 
 
+def _legend_size(spec: dict, st: dict, max_h_mm: float) -> Tuple[int, float, float]:
+    """(ncol, w_mm, h_mm) for a legend: the fewest columns whose height fits
+    max_h_mm (long legends — e.g. 12 groups + 12 fits — were cut off when
+    squeezed into one column of plot height)."""
+    n = max(1, len(spec.get("entries", ())))
+    best = None
+    for ncol in range(1, min(n, 8) + 1):
+        f = _make_legend_fig(dict(spec, ncol=ncol), 400.0, 400.0, st)
+        # measure at high DPI: hinted text is ~7 % wider at 300-600 dpi than
+        # at screen DPI, which clipped the last column in PNG / PDF exports
+        f.set_dpi(600)
+        r = FigureCanvasAgg(f).get_renderer()
+        bb = f.legends[0].get_window_extent(r)
+        w = bb.width / f.dpi * MM_PER_IN + 1.5
+        h = bb.height / f.dpi * MM_PER_IN + 1.5
+        best = (ncol, w, h)
+        if h <= max_h_mm:
+            break
+    return best
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Lab colour scheme for panels in saved layouts (user rule 2026-11-15)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1854,6 +1875,16 @@ class FigureArranger:
 
     def _natural(self, it: Panel, st):
         """(w_ax, h_ax, left, right, bottom, top) for an unpinned panel."""
+        if it.kind == "legend":
+            # sized from its entries: as many columns as needed to fit the
+            # standard plot height
+            ah = max(5.0, self._f(self.axes_h, 35)) * self._scale()
+            key = ("legend", len(it.spec.get("entries", ())), st["tick"], st["lw"], round(ah, 2))
+            if it._mcache.get("legsize", (None,))[0] != key:
+                it._mcache["legsize"] = (key, _legend_size(it.spec, st, ah))
+            ncol, w, h = it._mcache["legsize"][1]
+            it.spec["ncol"] = ncol
+            return (w, h, 0.0, 0.0, 0.0, 0.0)
         if it.kind != "plot":
             return (it.w, it.h, 0.0, 0.0, 0.0, 0.0)
         wa, ha = self._content_mm(it, st)
@@ -1951,10 +1982,13 @@ class FigureArranger:
                     out[it.id] = ((0.0, 0.0, b_line, t_line)
                                   if getattr(it.fig(), "_arr_whole", False)
                                   else (l, rr, b_line, t_line))
-                else:                                        # colorbar / legend
+                elif it.kind == "legend":                    # its own size, top-aligned
+                    it.x, it.y, it.w, it.h = x, y + t_line, wa, ha
+                else:                                        # colorbar
                     it.x, it.y, it.h = x, y + t_line, h_max
                 x += width[it.id] + gap_r
-            y += t_line + h_max + b_line + g
+            leg_h = max((nat[x_.id][1] for x_ in r if x_.kind == "legend"), default=0.0)
+            y += t_line + max(h_max, leg_h - b_line) + b_line + g
         H = y - g + m if rows else y + m
         ext_w = max((it.x + it.w for it in pinned), default=0.0) + m
         self._flow_page = (max(W, ext_w), max(H, m))
