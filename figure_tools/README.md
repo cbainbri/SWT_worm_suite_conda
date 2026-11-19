@@ -9,8 +9,9 @@ Nothing here is launched directly; the viewers import it.
 | `figure_arranger.py` | Figure Arranger tab: panels with uniform size, rows, templates, SVG/PDF/PNG export |
 | `svg_export.py` | Editable SVG: named layers, plain circles, minimal clip groups |
 | `sex_colors.py` | Lab colours (herm `#BE1E2D`, male `#2E3192`) |
+| `plot_data.py` | Writes a plot's data (Info + data sheets) as .xlsx or CSV |
 
-Copied on 2026-11-19 from `RF_worm_greg_project` (worm_graph_viewer_v1).
+`figure_arranger.py`, `svg_export.py`, `sex_colors.py` copied on 2026-11-19 from `RF_worm_greg_project` (worm_graph_viewer_v1).
 This copy is maintained separately for this pipeline. Changes here do
 not go back to that project, and changes there do not come here.
 

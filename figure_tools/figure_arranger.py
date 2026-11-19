@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Figure Arranger tab for worm_graph_viewer_v1.py.
+Figure Arranger tab for the food / opto graph viewers (copied from
+worm_graph_viewer_v1 on 2026-11-19 and maintained separately here).
+
+The host viewer (`app`) provides:
+  experiment_names() -> list      experiments the template build can pick from
+  current_experiment() -> str     pre-selected in that list
+  build_figure(recipes, exp, place, done)   redraw each recipe's tab for exp
+  export_figure_data(items, base, ext, done) write each panel's plotted data
+  export_dpi()                    raster DPI (PNG export, rasterised layers)
+  xlsx_ok                         True if .xlsx export is available
+  recolor_on_load                 False: keep the viewer's colours (v1: True)
+Plots tag their axes with ax._arr_kind = "violin" | "trace" | "scatter" so
+panel sizes follow one standard per kind (mm per violin, trace width, ...).
 
 Every graph tab can "send" its current figure here.  Each subplot becomes one
 panel, stripped to the axes, tick numbers, axis titles and the data (titles,
@@ -443,8 +455,15 @@ def _scale_marks(fig: Figure, ax, w_mm: float, h_mm: float, st: dict,
 
 
 def _violin_range(ax) -> Optional[float]:
-    """x-axis length in group slots if `ax` is a violin / bar plot (its
-    parts are named '<state> · <group> · violin|points|bar…'), else None."""
+    """x-axis length in group slots if `ax` is a violin / bar plot, else None.
+    Food / opto plots say so with ax._arr_kind = "violin" (groups at x = 1..n);
+    v1 plots by naming their parts '<state> · <group> · violin|points|bar…'."""
+    kind = getattr(ax, "_arr_kind", None)
+    if kind == "violin":
+        lo, hi = ax.get_xlim()
+        return abs(hi - lo) or None
+    if kind is not None:
+        return None
     for a in list(ax.collections) + list(ax.patches) + list(ax.lines):
         if _VIOLIN_PARTS.search(str(a.get_gid() or "")):
             lo, hi = ax.get_xlim()
@@ -861,6 +880,11 @@ class FigureArranger:
         self.axes_h = tk.StringVar(value="35")      # plot (axes) height, mm
         self.cell_mm = tk.StringVar(value="")       # heatmap cell; blank = fills axes height
         self.sq_mm = tk.StringVar(value="")         # starburst square; blank = rows fill axes height
+        # Food / opto: one width for every trace panel and every scatter
+        # (phenotype) panel, so they match across figures; blank = keep the
+        # tab's shape.
+        self.trace_w = tk.StringVar(value="50")
+        self.scatter_w = tk.StringVar(value="35")
         self.per_row = tk.StringVar(value="")       # e.g. "4 2"; blank = wrap at journal width
         self.scale = tk.StringVar(value="1")        # one factor for every size (Fit width)
         # Fixed sizes by default (user 2026-11-18): a too-wide row wraps, nearly
@@ -1105,9 +1129,10 @@ class FigureArranger:
         tp = section("Standard sizes (mm)")
         rd = self.redraw
         fields(tp, (("Plot H", self.axes_h), ("Group", self.vspace)), cb=rd, width=4)
-        fields(tp, (("Cell", self.cell_mm), ("Square", self.sq_mm)), cb=rd, width=4)
+        fields(tp, (("Trace W", self.trace_w), ("Scatter W", self.scatter_w)), cb=rd, width=4)
         ttk.Label(tp, text="Plot H = every plot's height · Group = mm\n"
-                           "per violin · Cell / Square blank = fill Plot H",
+                           "per violin · Trace / Scatter W = width of\n"
+                           "every trace / scatter plot (blank = tab shape)",
                   foreground="gray", font=("", 8), justify="left").pack(anchor="w")
         fields(tp, (("Per row", self.per_row), ("Gap", self.gap)), cb=rd, width=5)
         ttk.Label(tp, text="Per row e.g. 4 2 (blank = as many as fit)",
@@ -1281,7 +1306,7 @@ class FigureArranger:
                                    "feature — re-send them (or Build for experiment) first.")
             return
         if fp is None:
-            from worm_graph_viewer_v1 import OPENPYXL_AVAILABLE as _ox
+            _ox = bool(getattr(self.app, "xlsx_ok", False))
             types = ([("Excel workbook per panel", "*.xlsx")] if _ox else []) + \
                     [("CSV files per panel", "*.csv")]
             fp = filedialog.asksaveasfilename(
@@ -1342,7 +1367,7 @@ class FigureArranger:
 
     def _ask_experiments(self, title: str) -> List[str]:
         """Pick one or more experiments (ctrl/shift-click); in click order."""
-        vals = list(self.app.global_exp_cb.cget("values")) if self.app else []
+        vals = list(self.app.experiment_names()) if self.app else []
         if not vals:
             messagebox.showwarning("No data", "Load the data first.")
             return []
@@ -1355,7 +1380,7 @@ class FigureArranger:
                         exportselection=False, width=26)
         for v in vals:
             lb.insert(tk.END, v)
-        cur = self.app.global_exp_var.get()
+        cur = self.app.current_experiment()
         if cur in vals:
             lb.selection_set(vals.index(cur)); lb.see(vals.index(cur))
         lb.pack(padx=10, fill=tk.BOTH, expand=True)
@@ -1818,6 +1843,11 @@ class FigureArranger:
             return nc * cw, nr * c                 # height always = rows x cell
         if ax.get_aspect() != "auto":                       # single starburst etc.
             return ah, ah
+        kind = getattr(ax, "_arr_kind", None)
+        if kind == "trace" and self.trace_w.get().strip():  # every trace panel the same width
+            return max(5.0, self._f(self.trace_w, 50)) * s, ah
+        if kind == "scatter" and self.scatter_w.get().strip():
+            return max(5.0, self._f(self.scatter_w, 35)) * s, ah
         src = getattr(f, "_arr_src_mm", None)
         ratio = (src[0] / src[1]) if src and src[1] > 0 else 1.3
         return ah * min(3.0, max(0.5, ratio)), ah
@@ -2187,7 +2217,8 @@ class FigureArranger:
     # ── export ──────────────────────────────────────────────────────────────
     def _export_dpi(self) -> int:
         try:
-            d = int(float(self.app.export_dpi.get()))
+            v = self.app.export_dpi
+            d = int(float(v() if callable(v) else v.get()))
             return d if d > 0 else 300
         except Exception:
             return 300
@@ -2367,7 +2398,8 @@ class FigureArranger:
                  "rows", "cols", "row_cols", "gap", "margin",
                  "snap", "zoom", "tick_pt", "label_pt", "lw", "letters", "letter_pt",
                  "align", "show_slots", "vspace", "vcenter",
-                 "axes_h", "cell_mm", "sq_mm", "per_row", "scale", "spread", "autofit")
+                 "axes_h", "cell_mm", "sq_mm", "trace_w", "scatter_w",
+                 "per_row", "scale", "spread", "autofit")
         return {n: getattr(self, n).get() for n in names}
 
     def save_layout(self):
@@ -2409,8 +2441,10 @@ class FigureArranger:
                     it.pinned = True
             # Older layouts: bring every panel to the lab colour scheme
             # (herm #BE1E2D, male #2E3192 — user rule 2026-11-15)
+            # (food / opto: the host leaves recolor_on_load False, so the
+            # colours chosen in the viewer are kept)
             n_re = 0
-            for it in self.items:
+            for it in (self.items if getattr(self.app, "recolor_on_load", False) else []):
                 try:
                     if it.kind == "plot":
                         f = it.fig()
