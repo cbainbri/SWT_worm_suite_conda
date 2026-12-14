@@ -164,14 +164,12 @@ CATEGORIES = [
         ("Merge Files  (wide → long composite.csv)",        SUITE_DIR / "tracking" / "merge_files.py"),
     ]),
     ("Food Encounter Analysis", [
-        ("Bootstrap",                   SUITE_DIR / "food_analysis" / "bootstrap_food.py"),
-        ("Bootstrap (Vectorized)",      SUITE_DIR / "food_analysis" / "bootstrap_food_vectorized.py"),
+        ("Bootstrap",                   SUITE_DIR / "food_analysis" / "bootstrap_food_vectorized.py"),
         ("Permutation Testing",         SUITE_DIR / "food_analysis" / "permutation_food.py"),
         ("Graph Viewer",                SUITE_DIR / "food_analysis" / "graph_viewer_food.py"),
     ]),
     ("Opto Analysis", [
-        ("Bootstrap",                SUITE_DIR / "opto_analysis" / "bootstrap_opto.py"),
-        ("Bootstrap (Vectorized)",   SUITE_DIR / "opto_analysis" / "bootstrap_opto_vectorized.py"),
+        ("Bootstrap",                SUITE_DIR / "opto_analysis" / "bootstrap_opto_vectorized.py"),
         ("Permutation Testing",      SUITE_DIR / "opto_analysis" / "permutation_opto.py"),
         ("Graph Viewer",             SUITE_DIR / "opto_analysis" / "graph_viewer_opto.py"),
     ]),

@@ -120,16 +120,16 @@ These files are created by setup (and ignored by git). They only call the real l
 ### Food Encounter Analysis
 | Script | Purpose |
 |---|---|
-| `bootstrap_food.py` | Richards curve fitting with bootstrap bagging |
-| `bootstrap_food_vectorized.py` | Vectorized bootstrap (faster on large datasets) |
+| `bootstrap_food_vectorized.py` | Curve fitting with bootstrap bagging (the launcher's **Bootstrap** button) |
+| `bootstrap_food.py` | Legacy, not in the launcher: older non-vectorized version, kept only to reproduce old runs. Its random draws are unreliable on Linux |
 | `permutation_food.py` | Permutation testing on bootstrap results |
 | `graph_viewer_food.py` | Visualize fits, traces, and violin plots |
 
 ### Opto Analysis
 | Script | Purpose |
 |---|---|
-| `bootstrap_opto.py` | Decay-recovery curve fitting with bootstrap bagging |
-| `bootstrap_opto_vectorized.py` | Vectorized bootstrap (faster on large datasets) |
+| `bootstrap_opto_vectorized.py` | Decay-recovery curve fitting with bootstrap bagging, median across animals (the launcher's **Bootstrap** button) |
+| `bootstrap_opto.py` | Legacy, not in the launcher: older version that averages animals with the mean (gives different `A_rec`/`tau_rec`), kept only to reproduce old runs. Its random draws are unreliable on Linux |
 | `permutation_opto.py` | Permutation testing on bootstrap results |
 | `graph_viewer_opto.py` | Visualize bootstrap results |
 
