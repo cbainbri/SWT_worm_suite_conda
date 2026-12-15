@@ -179,7 +179,12 @@ def launch(script: Path):
     if not script.exists():
         messagebox.showerror("Not found", f"Script not found:\n{script}")
         return
-    subprocess.Popen([sys.executable, str(script)], cwd=str(script.parent))
+    # setup/icon_hook makes every window the tool opens use the worm icon;
+    # children of the tool inherit it through PYTHONPATH too.
+    env = os.environ.copy()
+    hook = str(SUITE_DIR / "setup" / "icon_hook")
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (hook, env.get("PYTHONPATH")) if p)
+    subprocess.Popen([sys.executable, str(script)], cwd=str(script.parent), env=env)
 
 
 class AccordionSection(ttk.Frame):
@@ -240,8 +245,10 @@ class AccordionSection(ttk.Frame):
 
 class Launcher(tk.Tk):
     def __init__(self):
-        super().__init__()
+        # Fixed window class so Linux docks can match it to SWT_Worm_Suite.desktop
+        super().__init__(className="SWTWormSuite")
         self.title("SWT Worm Suite")
+        self._set_icon()
         self.resizable(False, False)
         self.configure(bg="#1e1e1e")
 
@@ -280,7 +287,23 @@ class Launcher(tk.Tk):
         ).pack(pady=(8, 12))
 
 
+    def _set_icon(self):
+        """Worm icon for the window / taskbar / Dock (cosmetic: never fatal)."""
+        try:
+            self._icon = tk.PhotoImage(file=str(SUITE_DIR / "setup" / "icon" / "worm.png"))
+            self.iconphoto(True, self._icon)
+        except Exception:
+            pass
+
+
 def main():
+    if sys.platform == "win32":
+        # Own taskbar identity, so Windows shows the worm, not python.exe's icon
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SWT.WormSuite")
+        except Exception:
+            pass
     app = Launcher()
     app.mainloop()
 

@@ -307,7 +307,68 @@ def write_root_launcher() -> Path:
     if not name.endswith(".bat"):
         os.chmod(dest, 0o755)
     print(f"\nLauncher created: {dest}")
+    try:
+        add_worm_icon(dest)
+    except Exception as exc:          # cosmetic only: never fail setup over it
+        print(f"(Could not add the worm icon: {exc})")
     return dest
+
+
+# ─── Worm icon ────────────────────────────────────────────────────────────────
+# Icons live in setup/icon/ (made by setup/make_icon.py). A file's own icon is
+# not something git can carry, so Setup puts it on here:
+#   Mac:     custom Finder icon on Mac_launcher.command
+#   Windows: a "SWT Worm Suite" shortcut (.lnk) with the icon, next to the .bat
+#            (.bat files themselves cannot have an icon)
+#   Linux:   a SWT_Worm_Suite.desktop file with the icon
+
+ICON_DIR = SUITE_DIR / "setup" / "icon"
+
+
+def add_worm_icon(launcher: Path) -> None:
+    system = platform.system()
+    if system == "Darwin":
+        png = ICON_DIR / "worm.png"
+        js = ('ObjC.import("AppKit");'
+              f'var img = $.NSImage.alloc.initWithContentsOfFile({str(png)!r});'
+              f'$.NSWorkspace.sharedWorkspace.setIconForFileOptions(img, {str(launcher)!r}, 0);')
+        subprocess.run(["osascript", "-l", "JavaScript", "-e", js],
+                       check=True, capture_output=True)
+        print("Worm icon added to the launcher.")
+    elif system == "Windows":
+        lnk = SUITE_DIR / "SWT Worm Suite.lnk"
+        q = lambda p: str(p).replace("'", "''")   # quote for a PowerShell '...' string
+        ps = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');"
+              "$s.TargetPath = '{target}';"
+              "$s.WorkingDirectory = '{wd}';"
+              "$s.IconLocation = '{ico},0';"
+              "$s.WindowStyle = 7;"
+              "$s.Save()").format(lnk=q(lnk), target=q(launcher), wd=q(SUITE_DIR),
+                                  ico=q(ICON_DIR / "worm.ico"))
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       check=True, capture_output=True)
+        print(f"Shortcut with worm icon created: {lnk}")
+    else:
+        desktop = SUITE_DIR / "SWT_Worm_Suite.desktop"
+        body = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=SWT Worm Suite\n"
+            f"Exec=\"{launcher}\"\n"
+            f"Path={SUITE_DIR}\n"
+            f"Icon={ICON_DIR / 'worm.png'}\n"
+            "Terminal=false\n"
+            "StartupWMClass=Swtwormsuite\n"  # Tk recases the className
+
+            "Categories=Science;\n")
+        desktop.write_text(body)
+        os.chmod(desktop, 0o755)
+        print(f"Desktop entry with worm icon created: {desktop}")
+        # Also put it in the app menu, where it works without "Allow Launching"
+        apps = Path.home() / ".local" / "share" / "applications"
+        apps.mkdir(parents=True, exist_ok=True)
+        (apps / "swt-worm-suite.desktop").write_text(body)
+        print("Added SWT Worm Suite to the applications menu.")
 
 
 def launch_hint() -> str:
